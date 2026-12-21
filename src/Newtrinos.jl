@@ -81,7 +81,7 @@ include("experiments/borexino/borexino_phase2/borexino_ph2.jl")
 include("experiments/borexino/borexino_phase3/borexino_ph3.jl")
 include("experiments/borexino/borexino_phase2_spectrum/borexino_ph2_spectrum.jl")
 include("experiments/borexino/borexino_phase1_spectrum/borexino_ph1_spectrum.jl")
-
+include("experiments/reno/reno_3800days/reno.jl")
 include("experiments/juno/juno_projection/juno.jl")
 include("experiments/juno/juno_projection/tao.jl")
 include("experiments/juno/juno_207days/juno.jl")
