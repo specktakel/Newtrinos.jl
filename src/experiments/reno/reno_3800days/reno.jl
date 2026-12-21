@@ -41,7 +41,7 @@ const YE = 0.5
 end
 
 function default_physics()
-    osc = Newtrinos.osc.configure(Newtrinos.osc.OscillationConfig(interaction = Newtrinos.osc.SI(), eigen_method = Newtrinos.BargerEigen()))
+    osc = Newtrinos.osc.configure()
     xsec = Newtrinos.ibd_xsec.configure(Newtrinos.ibd_xsec.VogelBeacomO1())
     flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true, overwrite_fission_fractions=[0.573, 0.073, 0.299, 0.055])) # PhysRevLett.122.232501
     (; osc, xsec, flux)
