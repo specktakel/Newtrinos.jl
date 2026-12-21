@@ -310,21 +310,41 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
     fine_binning_Edep = collect(LinRange(0, 12, 241))
 
     # create the exposure for each year, to be multiplied by the yearly load factor-multiplied reactor flux
-    function exp_online_fraction(year)
-        if year == 2011
-            return 5 / 12
-        elseif year == 2023
-            return 3 / 12
-        elseif year >= 2012 && year <=2022
-            return 1.
-        else 
-            return 0.
+    # ND had power outage, gaps in data taking from Jan14 2013- 15Oct 2013 (274days)
+    # 10Nov 2013- 30Dec 2013 (50days) and 26Feb 2016-29March 2016 (31days) (https://arxiv.org/pdf/1911.04601)
+    function exp_online_fraction(year, detector)
+        if detector==:FD
+            if year == 2011
+                return 5 / 12
+            elseif year == 2023
+                return 3 / 12
+            elseif year >= 2012 && year <=2022
+                return 1.
+            else 
+                return 0.
+            end
+        else
+            if year == 2011
+                return 5 / 12
+            elseif year == 2023
+                return 3 / 12
+            elseif year >= 2012 && year <=2022
+                if year == 2013
+                    return (365 - 274 - 50) / 365
+                elseif year == 2016
+                    return (365 - 31) / 365
+                else    
+                    return 1.
+                end
+            else 
+                return 0.
+            end
         end
     end
 
 
-    weights = [exp_online_fraction(y) for y=2011:2023]
-    total_weights = sum(weights)
+    weights_ND = [exp_online_fraction(y, :ND) for y=2011:2023]
+    weights_FD = [exp_online_fraction(y, :FD) for y=2011:2023]
 
     all_load_factors = []
     for i=1:6
@@ -349,8 +369,8 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
     )
 
     # distribute the detector online time over the observation campaign
-    annual_livetime_ND = livetime_ND .* weights / total_weights
-    annual_livetime_FD = livetime_FD .* weights / total_weights
+    annual_livetime_ND = livetime_ND .* weights_ND ./ sum(weights_ND)
+    annual_livetime_FD = livetime_FD .* weights_FD ./ sum(weights_FD)
 
     # Read in data, bins are the same for ND and FD
     file = joinpath(datadir, "data/Fig7_ND.csv")
