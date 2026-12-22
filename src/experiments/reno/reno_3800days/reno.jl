@@ -110,12 +110,6 @@ function get_params()
 
     reno_energy_scale = 1.0
     reno_energy_scale_diff = ones(2)
-    reno_lsnl_scale = 260.0
-  
-    #reno_lsnl_pulls_ND = Float64[270.1, 1.701e-2, 1.161e-4, 1.794e-4]
-    #reno_lsnl_pulls_FD = Float64[275.9, 1.698e-2, 1.228e-4, 1.735e-4]
-    reno_lsnl_pulls_ND = [269.4700794, 142.5325375, 1.5044154]
-    reno_lsnl_pulls_FD = [275.5659137, 136.3142234, 1.3938190]
 
     # bg rates [per day]
     reno_acc_rate = Float64[2.30, 0.36]
@@ -126,8 +120,6 @@ function get_params()
     reno_eres_scale = 1.0
 
     params = (;
-        reno_lsnl_pulls_ND,
-        reno_lsnl_pulls_FD,
         reno_energy_scale,
         reno_energy_scale_diff,
         reno_efficiency_corr,
@@ -136,7 +128,6 @@ function get_params()
         reno_thermal_power_scale,
         reno_snf_scale,
         reno_eres_scale,
-        reno_lsnl_scale,
         reno_hanbit_1_neq_scale,
         reno_hanbit_2_neq_scale,
         reno_hanbit_3_neq_scale,
@@ -228,28 +219,6 @@ function get_priors()
     ibd_loss = [0.40592, 0.34873]
     reno_signal_loss = MvNormal(ibd_loss, Diagonal([0.00013, 0.00066].^2))
 
-    lsnl_pulls_ND_mu = Float64[270.1, 1.701e-2, 1.161e-4, 1.794e-4]
-    variance = Diagonal([1.3, 0.247e-2, 0.117e-4, 0.299e-4].^2)
-    reno_lsnl_pulls_ND = MvNormal(lsnl_pulls_ND_mu, variance)
-    
-    #reno_lsnl_pulls_FD = MvNormal(lsnl_pulls_FD_mu, variance)
-    cov_ND = [
-        7.80421255e+00  5.83982007e+01  6.52921018e-01;
-        5.83982007e+01  4.84205535e+02  5.70024122e+00;
-        6.52921018e-01  5.70024122e+00  6.96705364e-02
-    ]
-    cov_FD = [
-        1.81416101e+00  1.47395352e+01  1.80143316e-01;
-        1.47395352e+01  1.35810740e+02  1.77830488e+00;
-        1.80143316e-01  1.77830488e+00  2.47880242e-02
-    ]
-    mu_ND = [269.4700798008335, 142.5325406540759, 1.5044154304916701]
-    mu_FD = [275.9620956833391, 139.48001440119128, 1.4293719495540724]
-    reno_lsnl_pulls_ND = MvNormal(mu_ND, cov_ND)
-    reno_lsnl_pulls_FD = MvNormal(mu_FD, cov_FD)
-
-    reno_lsnl_scale = Truncated(Normal(250, 40), 150, 350)
-
     reno_thermal_power_scale = MvNormal(ones(6), Diagonal(ones(6) .* 0.005^2))
     # bg rates [per day]
     reno_acc_rate = MvNormal([2.30, 0.36], Diagonal([0.02, 0.01].^2))
@@ -260,8 +229,6 @@ function get_priors()
     reno_eres_scale = Normal(1.0, 0.05)
 
     priors = (;
-        reno_lsnl_pulls_ND,
-        reno_lsnl_pulls_FD,
         reno_energy_scale,
         reno_energy_scale_diff,
         reno_efficiency_corr,
@@ -270,7 +237,6 @@ function get_priors()
         reno_thermal_power_scale,
         reno_eres_scale,
         reno_snf_scale,
-        reno_lsnl_scale,
         reno_acc_rate,
         reno_fast_n_rate,
         reno_cf_rate,
@@ -292,8 +258,6 @@ end
 
 
 function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, use_background = false, best_osc = false)
-    @info "Loading RENO data"
-
 
     livetime_ND_days = 3307.25
     livetime_FD_days = 3737.85
@@ -376,8 +340,6 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
     file = joinpath(datadir, "data/Fig7_ND.csv")
     df=DataFrame(CSV.File(file, delim=","))
     Ebins = unique(vcat(df[!, 1], df[!, 2]))
-    Ec = (Ebins[1:end-1] + Ebins[2:end]) / 2
-    bin_width = diff(Ebins)
 
     hist_to_count = bin_width / 0.2
 
@@ -417,27 +379,25 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
         # use far detector no-osc prediction as observed
         df = DataFrame(CSV.File(joinpath(datadir, "data/Fig8_far.csv"), delim=","))
         observed = convert(Vector{Int64}, round.(df[!, 4] .* hist_to_count))
+        Ebins = unique(vcat(df[!, 1], df[!, 2]))
     elseif best_osc
         df = DataFrame(CSV.File(joinpath(datadir, "data/Fig8_far.csv"), delim=","))
         observed = convert(Vector{Int64}, round.(df[!, 5] .* hist_to_count))
+        Ebins = unique(vcat(df[!, 1], df[!, 2]))
     elseif detectors == :ND
         observed = IBD_observed_ND
     elseif detectors == :FD
         observed = IBD_observed_FD
     end
 
+    Ec = (Ebins[1:end-1] + Ebins[2:end]) / 2
+    bin_width = diff(Ebins)
 
-
-
-    def_params = get_params()
-    lsnl_scale_ND = alt_lsnl(3.5, def_params.reno_lsnl_pulls_ND)
-    lsnl_scale_FD = alt_lsnl(3.5, def_params.reno_lsnl_pulls_FD)
-
-    lsnl_scale = [lsnl_scale_ND, lsnl_scale_FD]
 
     assets = (;
         reactors,
         Ebins,
+        bin_width,
         Ec,
         livetime_FD,
         livetime_ND,
@@ -449,7 +409,6 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
         bg_FD,
         n_p_ND,
         n_p_FD,
-        lsnl_scale,
         fine_binning_Edep,
         observed,
     )
@@ -470,20 +429,6 @@ function nue_survival(E, L, params)
     @. 1 - 4 * (ue1 * ue2 * sin(k * dm21 * L' / E)^2 + ue1 * ue3 * sin(k * dm31 * L' / E)^2 + ue2 * ue3 * sin(k * dm32 * L' / E)^2)
 end
 
-
-"""
-    lsnl(Ep, params)
-
-Returns Q / Etrue as function of energy. Eq. (3) of PhysRevD.98.012002
-"""
-function lsnl(Ep, params)
-    return @. (params[1] - params[2]  / (1.0 - exp(-params[3] * Ep - params[4])))
-end
-
-function alt_lsnl(E, params)
-    return @. (params[1] - params[2] / (E + params[3]))
-end
-
 """
     eres(E)
 Return relative energy resolution as function of energy, Fig. 11 of PhysRevD.98.012002 and Equation to the left of the figure.
@@ -492,17 +437,12 @@ function eres(E)
     return 0.079 / sqrt(E + 0.3) * E
 end
 
-const lsnl_min_energy = 0.7
-
 function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = false, use_background = false, best_osc = false)
 
     layers = StructArray{Newtrinos.Layer}((radius = [6371.0], p_density = [RHO * YE], n_density = [RHO * (1 - YE)]))
 
 
     E_ana = assets.Ebins
-    E_fine = collect(E_ana[1]:0.02:E_ana[end])
-    # E_fine_c = (E_fine[1:end-1] + E_fine[2:end]) / 2
-
     fine_binning_Edep = assets.fine_binning_Edep
 
     fine_binning_Edep_c = (fine_binning_Edep[1:end-1] + fine_binning_Edep[2:end]) ./ 2
@@ -515,7 +455,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
     NFc = mesh.NFc
     NF = length(E_nu_mesh)
     E_nu_GeV = E_nu_mesh ./ 1e3
-    lsnl_mask = fine_binning_Edep[1:end-1] .>= lsnl_min_energy - 1e-9
     mesh_flux = physics.flux.flux_on_mesh(E_nu_mesh)
     
     final_rebin_idx = Newtrinos.Helpers.rebin_index(fine_binning_Edep, E_ana)
@@ -543,10 +482,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
     n_p_symbols = [
         :n_p_ND,
         :n_p_FD,
-    ]
-    lsnl_pulls_symb = [
-        :reno_lsnl_pulls_ND,
-        :reno_lsnl_pulls_FD,
     ]
 
     function reactor_fluxes(params)
@@ -612,8 +547,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
 
         function neutrino_counts(params, fluxes, P)
             T = promote_type(
-                eltype(params.reno_lsnl_pulls_ND),
-                eltype(params.reno_lsnl_pulls_FD),
                 eltype(params.reno_energy_scale),
                 eltype(params.reno_energy_scale_diff),
                 eltype(params.reno_efficiency_corr),
@@ -651,13 +584,8 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
             end
             interm_spec .*= integral_weights
             spec = vec(sum(reshape(interm_spec, NQ, NFc), dims = 1))
-            E_vis_edges = alt_lsnl(
-                fine_binning_Edep,
-                params[lsnl_pulls_symb[i]]
-            ) ./ params.reno_lsnl_scale .* fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
-            #E_vis_edges = fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
-            # visible spectrum at E_fine
-            evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec .* lsnl_mask, fine_binning_Edep)
+            E_vis_edges = fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
+            evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec, fine_binning_Edep)
             sigma_E = eres.(fine_binning_Edep_c) .* params.reno_eres_scale
             erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
             ana_counts = Newtrinos.Helpers.rebin(erec_spectrum, final_rebin_idx, length(assets.Ebins) - 1) .* params.reno_efficiency_corr .* params.reno_efficiency_uncorr[i] .* (1.0 - params.reno_signal_loss[i])
