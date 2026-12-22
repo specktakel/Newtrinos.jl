@@ -17,17 +17,6 @@ using ArraysOfArrays
 import YAML
 import ..Newtrinos
 
-
-#= TODO
-things tested:
- - fitting predicted no-osc spectrum, update mle with best fitting osc-params to check best-fitting osc spectrum matches
- - loglikelihood (not posterior) of no-osc spectrum is better WITH lsnl by about Δloglike ~ 80 -> reads to me that LSNL is necessary, only adds 4 params for the single detector config I can test this on
-        also: no parameter tries to go way off the prior expectation
- - fit improves if taking covariance for fission fractions cited by RENO papers (
-things yet to try
-
-=#
-
 const RHO = 2.5          # g/cm³
 const YE = 0.5
 
@@ -41,7 +30,7 @@ const YE = 0.5
 end
 
 function default_physics()
-    osc = Newtrinos.osc.configure(Newtrinos.osc.OscillationConfig(interaction = Newtrinos.osc.SI(), eigen_method = Newtrinos.BargerEigen()))
+    osc = Newtrinos.osc.configure(Newtrinos.osc.OscillationConfig())
     xsec = Newtrinos.ibd_xsec.configure(Newtrinos.ibd_xsec.VogelBeacomO1())
     flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true, overwrite_fission_fractions=[0.573, 0.073, 0.299, 0.055])) # PhysRevLett.122.232501
     (; osc, xsec, flux)
@@ -49,30 +38,30 @@ end
 
 
 """
-    configure(physics=default_physics(); detectors=:all, datadir = @__DIR__, calibrate_lsnl = false)
+    configure(physics=default_physics(); detectors=:all, datadir = @__DIR__, no_osc = false)
 
 Configure RENO. Use `detectors` to restrict the analysis to use only the near detector (:ND) or the far detector (:FD).
-Defaults to all detectors (:all). `calibrate_lsnl` overwrites this option and uses the far detector's prediction
-without oscillations to get a proxy for the lsnl conversion from number of photo electrons to prompt energy in MeV.
+Defaults to all detectors (:all). `no_osc` overwrites this option and uses the far detector's prediction
+without oscillations as data, `best_osc` uses the best-fitting model prediction with oscillations as data.
 """
-function configure(physics=default_physics(); detectors=:all, datadir = @__DIR__, calibrate_lsnl = false, use_background = false, best_osc = false)
+function configure(physics=default_physics(); detectors=:all, datadir = @__DIR__, no_osc = false, use_background = false, best_osc = false)
     @info "Configuring RENO $(detectors)"
     physics = (;physics.osc, physics.xsec, physics.flux)
-    if calibrate_lsnl || best_osc
+    if no_osc || best_osc
         detectors = :FD
     end
-    assets = get_assets(datadir; calibrate_lsnl=calibrate_lsnl, detectors=detectors, use_background=use_background, best_osc=best_osc)
+    assets = get_assets(datadir; no_osc=no_osc, detectors=detectors, use_background=use_background, best_osc=best_osc)
     return RENO(
         physics = physics,
-        params = get_params(),
-        priors = get_priors(),
+        params = get_params(use_background=use_background),
+        priors = get_priors(use_background=use_background),
         assets = assets,
-        forward_model = get_forward_model(physics, assets; detectors=detectors, calibrate_lsnl=calibrate_lsnl, use_background=use_background, best_osc),
-        plot = get_plot(physics, assets; detectors=detectors, calibrate_lsnl=calibrate_lsnl, use_background=use_background, best_osc=best_osc),
+        forward_model = get_forward_model(physics, assets; detectors=detectors, no_osc=no_osc, use_background=use_background, best_osc),
+        plot = get_plot(physics, assets; detectors=detectors, no_osc=no_osc, use_background=use_background, best_osc=best_osc),
     )
 end
 
-function get_params()
+function get_params(; use_background = false)
 
     # detector efficiencies
     reno_efficiency_corr = 0.7555
@@ -108,12 +97,6 @@ function get_params()
 
     reno_energy_scale = 1.0
     reno_energy_scale_diff = ones(2)
-    reno_lsnl_scale = 260.0
-  
-    #reno_lsnl_pulls_ND = Float64[270.1, 1.701e-2, 1.161e-4, 1.794e-4]
-    #reno_lsnl_pulls_FD = Float64[275.9, 1.698e-2, 1.228e-4, 1.735e-4]
-    reno_lsnl_pulls_ND = [269.4700794, 142.5325375, 1.5044154]
-    reno_lsnl_pulls_FD = [275.5659137, 136.3142234, 1.3938190]
 
     # bg rates [per day]
     reno_acc_rate = Float64[2.30, 0.36]
@@ -123,9 +106,7 @@ function get_params()
 
     reno_eres_scale = 1.0
 
-    params = (;
-        reno_lsnl_pulls_ND,
-        reno_lsnl_pulls_FD,
+    wo_bg = (;
         reno_energy_scale,
         reno_energy_scale_diff,
         reno_efficiency_corr,
@@ -134,42 +115,40 @@ function get_params()
         reno_thermal_power_scale,
         reno_snf_scale,
         reno_eres_scale,
-        reno_lsnl_scale,
         reno_hanbit_1_neq_scale,
         reno_hanbit_2_neq_scale,
         reno_hanbit_3_neq_scale,
         reno_hanbit_4_neq_scale,
         reno_hanbit_5_neq_scale,
         reno_hanbit_6_neq_scale,
-        reno_acc_rate,
-        reno_fast_n_rate,
-        reno_cf_rate,
-        reno_lihe_rate,
         reno_hanbit_1_fission_fractions,
         reno_hanbit_2_fission_fractions,
         reno_hanbit_3_fission_fractions,
         reno_hanbit_4_fission_fractions,
         reno_hanbit_5_fission_fractions,
         reno_hanbit_6_fission_fractions,
-    )
-
+        )
+    if use_background
+        w_bg = (;
+            reno_acc_rate,
+            reno_fast_n_rate,
+            reno_cf_rate,
+            reno_lihe_rate,
+        )
+        return merge(wo_bg, w_bg)
+    else
+        return wo_bg
+    end
 end
 
-function get_priors()
+function get_priors(; use_background = false)
 
     ## fission fraction scale
-    # final ana paper says uncorralated flux uncertainty per reactor of "0.01% due to the fission fraction uncertainty"
-    # I verified that the scale uncertainty leads to an uncertainty of 0.01% in the IBD yield as proxy for the flux
-    # take fractions from 500-day paper, is overriden in `configure`
     data = YAML.load_file(joinpath(Newtrinos.dayabay_flux.datadir, "dayabay_data/parameters/reactor_fission_fractions_scale.yaml"), dicttype=OrderedDict{String,Any})
     fraction_scale = data["parameters"]["fission_fractions_scale"]
     isotopes = ["U235", "U238", "Pu239", "Pu241"]
     scale = zeros((4, 4))
-    for i=1:4
-        fraction_scale[isotopes[i]][2] = 1.0
-    end
     for i in 1:4
-        # overwrite relative uncertainty on the scale
         for j in 1:4
             scale[i, j] = fraction_scale[isotopes[i]][1] * fraction_scale[isotopes[i]][2] * fraction_scale[isotopes[j]][1] * fraction_scale[isotopes[j]][2] * 0.01 * 0.01   # percent
         end
@@ -193,7 +172,6 @@ function get_priors()
     snf_sigma = snf_mu * Float64(file["parameters"]["snf_scale"][2]) * 0.01   # percent
     reno_snf_scale = MvNormal(ones(6) .* snf_mu, Diagonal(ones(6) .* snf_sigma.^2))
 
-    #neq, assumes correlation within plant, uncorrelated between plants
     ## non-equilibrium correction
     file = YAML.load_file(joinpath(Newtrinos.dayabay_flux.datadir, "dayabay_data/parameters/reactor_nonequilibrium_correction.yaml"))
     mu = file["parameters"]["nonequilibrium_scale"][1] .* ones(4)
@@ -224,28 +202,6 @@ function get_priors()
     ibd_loss = [0.40592, 0.34873]
     reno_signal_loss = MvNormal(ibd_loss, Diagonal([0.00013, 0.00066].^2))
 
-    lsnl_pulls_ND_mu = Float64[270.1, 1.701e-2, 1.161e-4, 1.794e-4]
-    variance = Diagonal([1.3, 0.247e-2, 0.117e-4, 0.299e-4].^2)
-    reno_lsnl_pulls_ND = MvNormal(lsnl_pulls_ND_mu, variance)
-    
-    #reno_lsnl_pulls_FD = MvNormal(lsnl_pulls_FD_mu, variance)
-    cov_ND = [
-        7.80421255e+00  5.83982007e+01  6.52921018e-01;
-        5.83982007e+01  4.84205535e+02  5.70024122e+00;
-        6.52921018e-01  5.70024122e+00  6.96705364e-02
-    ]
-    cov_FD = [
-        1.81416101e+00  1.47395352e+01  1.80143316e-01;
-        1.47395352e+01  1.35810740e+02  1.77830488e+00;
-        1.80143316e-01  1.77830488e+00  2.47880242e-02
-    ]
-    mu_ND = [269.4700798008335, 142.5325406540759, 1.5044154304916701]
-    mu_FD = [275.9620956833391, 139.48001440119128, 1.4293719495540724]
-    reno_lsnl_pulls_ND = MvNormal(mu_ND, cov_ND)
-    reno_lsnl_pulls_FD = MvNormal(mu_FD, cov_FD)
-
-    reno_lsnl_scale = Truncated(Normal(250, 40), 150, 350)
-
     reno_thermal_power_scale = MvNormal(ones(6), Diagonal(ones(6) .* 0.005^2))
     # bg rates [per day]
     reno_acc_rate = MvNormal([2.30, 0.36], Diagonal([0.02, 0.01].^2))
@@ -255,22 +211,15 @@ function get_priors()
 
     reno_eres_scale = Normal(1.0, 0.05)
 
-    priors = (;
-        reno_lsnl_pulls_ND,
-        reno_lsnl_pulls_FD,
+    signal = (;
         reno_energy_scale,
         reno_energy_scale_diff,
         reno_efficiency_corr,
         reno_efficiency_uncorr,
         reno_signal_loss,
         reno_thermal_power_scale,
-        reno_eres_scale,
         reno_snf_scale,
-        reno_lsnl_scale,
-        reno_acc_rate,
-        reno_fast_n_rate,
-        reno_cf_rate,
-        reno_lihe_rate,
+        reno_eres_scale,
         reno_hanbit_1_neq_scale,
         reno_hanbit_2_neq_scale,
         reno_hanbit_3_neq_scale,
@@ -283,11 +232,22 @@ function get_priors()
         reno_hanbit_4_fission_fractions,
         reno_hanbit_5_fission_fractions,
         reno_hanbit_6_fission_fractions,
-    )
+        )
+    if use_background
+        bg = (;
+            reno_acc_rate,
+            reno_fast_n_rate,
+            reno_cf_rate,
+            reno_lihe_rate,
+        )
+        return merge(signal, bg)
+    else
+        return signal
+    end
 end
 
 
-function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, use_background = false, best_osc = false)
+function get_assets(datadir = @__DIR__; detectors=:all, no_osc = false, use_background = false, best_osc = false)
     @info "Loading RENO data"
 
 
@@ -407,9 +367,9 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
         bg_ND[k] ./= sum(bg_ND[k])
     end
 
-    if !calibrate_lsnl && detectors == :all
+    if !no_osc && detectors == :all
         observed = vcat(IBD_observed_ND, IBD_observed_FD)
-    elseif calibrate_lsnl
+    elseif no_osc
         # use far detector no-osc prediction as observed
         df = DataFrame(CSV.File(joinpath(datadir, "data/Fig8_far.csv"), delim=","))
         observed = convert(Vector{Int64}, round.(df[!, 4] .* hist_to_count))
@@ -421,15 +381,6 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
     elseif detectors == :FD
         observed = IBD_observed_FD
     end
-
-
-
-
-    def_params = get_params()
-    lsnl_scale_ND = alt_lsnl(3.5, def_params.reno_lsnl_pulls_ND)
-    lsnl_scale_FD = alt_lsnl(3.5, def_params.reno_lsnl_pulls_FD)
-
-    lsnl_scale = [lsnl_scale_ND, lsnl_scale_FD]
 
     assets = (;
         reactors,
@@ -445,7 +396,6 @@ function get_assets(datadir = @__DIR__; detectors=:all, calibrate_lsnl = false, 
         bg_FD,
         n_p_ND,
         n_p_FD,
-        lsnl_scale,
         fine_binning_Edep,
         observed,
     )
@@ -466,20 +416,6 @@ function nue_survival(E, L, params)
     @. 1 - 4 * (ue1 * ue2 * sin(k * dm21 * L' / E)^2 + ue1 * ue3 * sin(k * dm31 * L' / E)^2 + ue2 * ue3 * sin(k * dm32 * L' / E)^2)
 end
 
-
-"""
-    lsnl(Ep, params)
-
-Returns Q / Etrue as function of energy. Eq. (3) of PhysRevD.98.012002
-"""
-function lsnl(Ep, params)
-    return @. (params[1] - params[2]  / (1.0 - exp(-params[3] * Ep - params[4])))
-end
-
-function alt_lsnl(E, params)
-    return @. (params[1] - params[2] / (E + params[3]))
-end
-
 """
     eres(E)
 Return relative energy resolution as function of energy, Fig. 11 of PhysRevD.98.012002 and Equation to the left of the figure.
@@ -490,14 +426,11 @@ end
 
 const lsnl_min_energy = 0.7
 
-function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = false, use_background = false, best_osc = false)
+function get_forward_model(physics, assets; detectors=:all, no_osc = false, use_background = false, best_osc = false)
 
-    layers = StructArray{Newtrinos.Layer}((radius = [6371.0], p_density = [RHO * YE], n_density = [RHO * (1 - YE)]))
 
 
     E_ana = assets.Ebins
-    E_fine = collect(E_ana[1]:0.02:E_ana[end])
-    # E_fine_c = (E_fine[1:end-1] + E_fine[2:end]) / 2
 
     fine_binning_Edep = assets.fine_binning_Edep
 
@@ -505,7 +438,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
     
     mesh = Newtrinos.Helpers.ibd_integral_mesh(physics.xsec, fine_binning_Edep)
     E_nu_mesh = mesh.E_nu_mesh
-    #E_nu_mesh_c = (E_nu_mesh[1:end-1] + E_nu_mesh[2:end]) ./ 2
     integral_weights = mesh.integral_weights
     NQ = mesh.NQ
     NFc = mesh.NFc
@@ -540,10 +472,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
         :n_p_ND,
         :n_p_FD,
     ]
-    lsnl_pulls_symb = [
-        :reno_lsnl_pulls_ND,
-        :reno_lsnl_pulls_FD,
-    ]
 
     function reactor_fluxes(params)
         flux_r(r; kw...) = mesh_flux(params.reno_thermal_power_scale[r], params.reactor_energy_per_fission,
@@ -569,7 +497,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
     nominal_thermal_power = assets.reactors[!, :Power_GW_th]
 
     function get_counts(det)
-        #i = 0
         if det == :ND
             i = 1
         elseif det == :FD
@@ -608,8 +535,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
 
         function neutrino_counts(params, fluxes, P)
             T = promote_type(
-                eltype(params.reno_lsnl_pulls_ND),
-                eltype(params.reno_lsnl_pulls_FD),
                 eltype(params.reno_energy_scale),
                 eltype(params.reno_energy_scale_diff),
                 eltype(params.reno_efficiency_corr),
@@ -647,10 +572,6 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
             end
             interm_spec .*= integral_weights
             spec = vec(sum(reshape(interm_spec, NQ, NFc), dims = 1))
-            #E_vis_edges = alt_lsnl(
-            #    fine_binning_Edep,
-            #    params[lsnl_pulls_symb[i]]
-            #) ./ params.reno_lsnl_scale .* fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
             E_vis_edges = fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
             # visible spectrum at E_fine
             evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec .* lsnl_mask, fine_binning_Edep)
@@ -669,14 +590,14 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
         end
         
         neutrino_counts(params) = neutrino_counts(params, reactor_fluxes(params), survival_probabilities(params))
-        if calibrate_lsnl || !use_background
+        if no_osc || !use_background
             return neutrino_counts
         end
         neutrino_counts, background_counts
     end
 
     dets = []
-    if calibrate_lsnl || best_osc
+    if no_osc || best_osc
         push!(dets, :FD)
     elseif detectors == :all
         push!(dets, :ND)
@@ -704,9 +625,9 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
     forward_model
 end
 
-function get_plot(physics, assets; detectors=:all, calibrate_lsnl = false, use_background = false, best_osc = false)
+function get_plot(physics, assets; detectors=:all, no_osc = false, use_background = false, best_osc = false)
     function plot(params)
-        fwd = get_forward_model(physics, assets; detectors=detectors, calibrate_lsnl=calibrate_lsnl, use_background = use_background, best_osc = best_osc)
+        fwd = get_forward_model(physics, assets; detectors=detectors, no_osc=no_osc, use_background = use_background, best_osc = best_osc)
         f = Figure()
         axes = []
         axes_rel = []
@@ -715,12 +636,12 @@ function get_plot(physics, assets; detectors=:all, calibrate_lsnl = false, use_b
 
         push!(axes, Axis(f[1, 1],  ylabel="Counts / 0.2MeV"))
         push!(axes_rel, Axis(f[2, 1], ylabel="Observed/predicted", xlabel="Prompt energy [MeV]"))
-        if !calibrate_lsnl && detectors == :all
+        if !no_osc && detectors == :all
             push!(axes, Axis(f[1, 2], ylabel="Counts / 0.2MeV",))
             push!(axes_rel, Axis(f[2, 2], ylabel="Observed/predicted", xlabel="Prompt energy [MeV]"))
             push!(det, :ND)
             push!(det, :FD)
-        elseif calibrate_lsnl || best_osc
+        elseif no_osc || best_osc
             push!(det, :FD)
         else
             push!(det, detectors)
