@@ -36,7 +36,7 @@ priors = Newtrinos.get_priors(experiments)
 @reset priors.δCP = p.δCP
 @reset priors.Δm²₂₁ = p.Δm²₂₁
 
-@reset priors.reactor_spectrum_pulls = Uniform.(-3.0 .* ones(19), 3.0 .* ones(19))
+@reset priors.reactor_spectrum_pulls = Uniform.(-1.0 .* ones(19), 1.0 .* ones(19))
 
 if !isdir("test_output")
     mkdir("test_output")

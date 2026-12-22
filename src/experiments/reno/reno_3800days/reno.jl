@@ -74,10 +74,8 @@ end
 
 function get_params()
 
-    # background parameters
-
     # detector efficiencies
-    reno_efficiency_corr = 0.7555  # pm 0.0011 (stat) pm 0.0013 (sys), quadrature and use uncorrelated between detectors_6AD
+    reno_efficiency_corr = 0.7555
     reno_efficiency_uncorr = ones(2)
     reno_signal_loss = Float64[0.40592, 0.34873]
     
@@ -160,14 +158,18 @@ end
 function get_priors()
 
     ## fission fraction scale
-    # PRD states 5% uncertainty on fractions per reactor, i.e. uncorrelated
+    # final ana paper says uncorralated flux uncertainty per reactor of "0.01% due to the fission fraction uncertainty"
+    # I verified that the scale uncertainty leads to an uncertainty of 0.01% in the IBD yield as proxy for the flux
     # take fractions from 500-day paper, is overriden in `configure`
     data = YAML.load_file(joinpath(Newtrinos.dayabay_flux.datadir, "dayabay_data/parameters/reactor_fission_fractions_scale.yaml"), dicttype=OrderedDict{String,Any})
     fraction_scale = data["parameters"]["fission_fractions_scale"]
-
     isotopes = ["U235", "U238", "Pu239", "Pu241"]
     scale = zeros((4, 4))
+    for i=1:4
+        fraction_scale[isotopes[i]][2] = 1.0
+    end
     for i in 1:4
+        # overwrite relative uncertainty on the scale
         for j in 1:4
             scale[i, j] = fraction_scale[isotopes[i]][1] * fraction_scale[isotopes[i]][2] * fraction_scale[isotopes[j]][1] * fraction_scale[isotopes[j]][2] * 0.01 * 0.01   # percent
         end
@@ -175,13 +177,6 @@ function get_priors()
 
     mu = collect([Float64(fraction_scale[name][1]) for name in isotopes])
     corr_mat = hcat(data["correlations"]["fission_fractions_scale"]["matrix"]...)
-    #corr_mat = [
-    #    [1.0 -0.29  -0.62  -0.48]
-    #    [-0.29  1.0  0.38  0.39]
-    #    [-0.62  0.38  1.0  0.84]
-    #    [-0.48  0.39  0.84  1.0]
-    #]
-
 
     cov_mat = corr_mat .* scale
     reno_hanbit_1_fission_fractions = MvNormal(mu, cov_mat)
@@ -211,7 +206,7 @@ function get_priors()
     reno_hanbit_5_neq_scale = MvNormal(mu, Diagonal(sigma.^2))
     reno_hanbit_6_neq_scale = MvNormal(mu, Diagonal(sigma.^2))
     
-    #reno_energy_scale = MvNormal(ones(2), Diagonal([0.0015, 0.0015].^2))
+    #PhysRevD.98.012002: energy scale uncertainty is 1%
     reno_energy_scale = Normal(1.0, 0.01)
     # divide the uncorrelated uncertainty by sqrt(2) s.t. combining by adding in quadrature gives the proper error
     unc = 0.0015 / sqrt(2)
@@ -219,10 +214,11 @@ function get_priors()
 
     # one factor for correlated uncertainty, Table IV; why do they provide uncorrelated uncs in this table and then use a different value in the end?...
     eff = 0.7555
+    # efficiency has a 1.46 % absolute correlated uncertainty
     err_corr = 0.0146
     reno_efficiency_corr = Normal(eff, err_corr)
-    # uncorrelated uncertainty between near and far detector, use as additional factor (Table IX)
-    err_uncorr = 0.002 / sqrt(2)
+    # uncorrelated uncertainty between near and far detector, use as additional factor (Table IX), add stat and sys in quadrature
+    err_uncorr = sqrt(0.0011^2 + 0.0013^2) / sqrt(2)
     reno_efficiency_uncorr = MvNormal(ones(2), Diagonal(ones(2) .* (err_uncorr)^2))
 
     ibd_loss = [0.40592, 0.34873]
