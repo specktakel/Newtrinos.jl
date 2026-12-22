@@ -11,7 +11,7 @@ using CSV, DataFrames
 using LinearAlgebra
 
 
-addprocs(7)
+addprocs(100)
 @everywhere begin
     using Newtrinos
     experiments = (reno = Newtrinos.reno.configure(),)
@@ -26,18 +26,11 @@ vars_to_scan[:Δm²₃₁] = 10
 p = Newtrinos.get_params(experiments)
 priors = Newtrinos.get_priors(experiments)
 
-mle = FileIO.load("spectrum_pulls_cov.jld2")["mle"]
-cov = FileIO.load("spectrum_pulls_cov.jld2")["cov"];
-temp = UpperTriangular(cov)
-temp += transpose(temp) - Diagonal(diag(temp))
-#@reset priors.reactor_spectrum_pulls = MvNormal(mle, temp)
-#@reset p.reactor_spectrum_pulls = mle;
-
-@reset priors.Δm²₃₁ = Uniform(0.002, 0.003)
+@reset priors.Δm²₃₁ = Uniform(0.0021, 0.0031)
 #@reset priors.Δm²₂₁ = Normal(7.53e-5, 0.18e-5)
 #@reset priors.θ₁₂ = Normal(deg2rad(33.41), deg2rad(0.73))
-@reset priors.θ₁₃ = Uniform(asin(sqrt(0.05))/2, asin(sqrt(0.11)/2))
-@reset p.θ₁₂ = deg2rad(33.41)
+@reset priors.θ₁₃ = Uniform(asin(sqrt(0.06))/2, asin(sqrt(0.13)/2))
+@reset p.θ₁₂ = asin(sqrt(0.307))
 @reset priors.θ₁₂ = p.θ₁₂
 @reset priors.θ₂₃ = p.θ₂₃
 @reset priors.δCP = p.δCP
@@ -46,11 +39,17 @@ temp += transpose(temp) - Diagonal(diag(temp))
 if !isdir("test_output")
     mkdir("test_output")
 end
-
-@time mle = Newtrinos.find_mle(likelihood, distprod(;priors...), p)
+#=
+for i=1:2
+    # default number of iterations is insufficient for this model, yikes
+    global mle = Newtrinos.find_mle(likelihood, distprod(;priors...), p)
+    global p = mle[3]
+end
 FileIO.save("test_output/test_mle.jld2", Dict("mle"=>mle))
 f = experiments.reno.plot(mle[3])
 save("test_output/spectrum.png", f)
+=#
+mle = FileIO.load("test_output/test_mle.jld2")["mle"]
 @time result = Newtrinos.profile(likelihood, priors, vars_to_scan, mle[3], cache_dir="test_cache", map_func=pmap)
 FileIO.save("test_output/test.jld2", Dict("result" => result))
 #result = FileIO.load("test_output/test.jld2")["result"]
