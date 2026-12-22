@@ -174,13 +174,13 @@ function get_priors()
     end
 
     mu = collect([Float64(fraction_scale[name][1]) for name in isotopes])
-    #corr_mat = hcat(data["correlations"]["fission_fractions_scale"]["matrix"]...)
-    corr_mat = [
-        [1.0 -0.29  -0.62  -0.48]
-        [-0.29  1.0  0.38  0.39]
-        [-0.62  0.38  1.0  0.84]
-        [-0.48  0.39  0.84  1.0]
-    ]
+    corr_mat = hcat(data["correlations"]["fission_fractions_scale"]["matrix"]...)
+    #corr_mat = [
+    #    [1.0 -0.29  -0.62  -0.48]
+    #    [-0.29  1.0  0.38  0.39]
+    #    [-0.62  0.38  1.0  0.84]
+    #    [-0.48  0.39  0.84  1.0]
+    #]
 
 
     cov_mat = corr_mat .* scale
@@ -651,11 +651,11 @@ function get_forward_model(physics, assets; detectors=:all, calibrate_lsnl = fal
             end
             interm_spec .*= integral_weights
             spec = vec(sum(reshape(interm_spec, NQ, NFc), dims = 1))
-            E_vis_edges = alt_lsnl(
-                fine_binning_Edep,
-                params[lsnl_pulls_symb[i]]
-            ) ./ params.reno_lsnl_scale .* fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
-            #E_vis_edges = fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
+            #E_vis_edges = alt_lsnl(
+            #    fine_binning_Edep,
+            #    params[lsnl_pulls_symb[i]]
+            #) ./ params.reno_lsnl_scale .* fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
+            E_vis_edges = fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
             # visible spectrum at E_fine
             evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec .* lsnl_mask, fine_binning_Edep)
             sigma_E = eres.(fine_binning_Edep_c) .* params.reno_eres_scale
