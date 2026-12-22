@@ -77,3 +77,19 @@ ax.xlabel = "sin²2θ₁₃"
 ax.ylabel = "Δm²31 [eV²]"
 axislegend(ax)
 save("test_output/contours.png", fig)
+
+open("README.md", "w") do io
+    write(io, "# RENO \n## Resources\n")
+    write(io, "Data from https://doi.org/10.1103/dc6j-5ky6 (Phys. Rev. D 111, 112006), data read off by claude\n\n")
+    write(io, "Additional information, such as priors, parameterisations, compiled from\n")
+    write(io, "https://doi.org/10.1103/PhysRevD.98.012002, https://doi.org/10.1103/PhysRevLett.116.211801, https://doi.org/10.1103/PhysRevD.104.L111301")
+
+    write(io, "\n## Test output plots\n")
+    write(io, "These plots are generated using 19 parameters on the reactor spectrum, constrained by the near detector for direct comparison with the RENO publications.")
+    write(io, "![Comparison](test_output/spectrum.png)\n")
+    write(io, "![Contours](test_output/contours.png)")
+    write(io, "## Meta Information\n")
+    for (key, value) in result.meta
+        write(io, "- **$(key)**: $(value)\n")
+    end
+end
