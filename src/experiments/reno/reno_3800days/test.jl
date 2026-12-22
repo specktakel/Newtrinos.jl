@@ -36,10 +36,12 @@ priors = Newtrinos.get_priors(experiments)
 @reset priors.δCP = p.δCP
 @reset priors.Δm²₂₁ = p.Δm²₂₁
 
+@reset priors.reactor_spectrum_pulls = Uniform.(-3.0 .* ones(19), 3.0 .* ones(19))
+
 if !isdir("test_output")
     mkdir("test_output")
 end
-#=
+
 for i=1:2
     # default number of iterations is insufficient for this model, yikes
     global mle = Newtrinos.find_mle(likelihood, distprod(;priors...), p)
@@ -48,8 +50,8 @@ end
 FileIO.save("test_output/test_mle.jld2", Dict("mle"=>mle))
 f = experiments.reno.plot(mle[3])
 save("test_output/spectrum.png", f)
-=#
-mle = FileIO.load("test_output/test_mle.jld2")["mle"]
+
+#mle = FileIO.load("test_output/test_mle.jld2")["mle"]
 @time result = Newtrinos.profile(likelihood, priors, vars_to_scan, mle[3], cache_dir="test_cache", map_func=pmap)
 FileIO.save("test_output/test.jld2", Dict("result" => result))
 #result = FileIO.load("test_output/test.jld2")["result"]
