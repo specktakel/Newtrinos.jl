@@ -578,7 +578,7 @@ function get_forward_model(physics, assets; detectors=:all, no_osc = false, use_
             spec = vec(sum(reshape(interm_spec, NQ, NFc), dims = 1))
             E_vis_edges = fine_binning_Edep .* params.reno_energy_scale .* params.reno_energy_scale_diff[i]
             # visible spectrum at E_fine
-            evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec .* lsnl_mask, fine_binning_Edep)
+            evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec, fine_binning_Edep)
             sigma_E = eres.(fine_binning_Edep_c) .* params.reno_eres_scale
             erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
             ana_counts = Newtrinos.Helpers.rebin(erec_spectrum, final_rebin_idx, length(assets.Ebins) - 1) .* params.reno_efficiency_corr .* params.reno_efficiency_uncorr[i] .* (1.0 - params.reno_signal_loss[i])
