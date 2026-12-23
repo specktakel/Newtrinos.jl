@@ -329,32 +329,40 @@ function get_assets(datadir = @__DIR__; detectors=:all, no_osc = false, use_back
     annual_livetime_FD = livetime_FD .* weights_FD ./ sum(weights_FD)
 
     # Read in data, bins are the same for ND and FD
-    file = joinpath(datadir, "data/Fig7_ND.csv")
+    file = joinpath(datadir, "data/Fig8_ND.csv")
     df=DataFrame(CSV.File(file, delim=","))
-    Ebins = unique(vcat(df[!, 1], df[!, 2]))
+    Ebins = unique(vcat(df[1:end-1,1], df[1:end-1,2]))
     Ec = (Ebins[1:end-1] + Ebins[2:end]) / 2
     bin_width = diff(Ebins)
 
     hist_to_count = bin_width / 0.2
 
     bg_ND = OrderedDict()
-    bg_ND["fast_n"] = df[!, 4] .* hist_to_count
-    bg_ND["acc"] = df[!, 5] .* hist_to_count
-    bg_ND["lihe"] = df[!, 6] .* hist_to_count
-    bg_ND["cf"] = df[!, 7] .* hist_to_count
+    bg_ND["fast_n"] = df[1:end-1,4] .* hist_to_count
+    bg_ND["acc"] = df[1:end-1,5] .* hist_to_count
+    bg_ND["lihe"] = df[1:end-1,6] .* hist_to_count
+    bg_ND["cf"] = df[1:end-1,7] .* hist_to_count
 
-    IBD_observed_ND = Int.(round.(df[!, 3] .* hist_to_count))
+    #IBD_observed_ND = Int.(round.(df[1:end-1,3] .* hist_to_count))
 
-    file = joinpath(datadir, "data/Fig7_FD.csv")
+    file = joinpath(datadir, "data/Fig8_FD.csv")
     df = DataFrame(CSV.File(file, delim=","))
-    IBD_observed_FD = Int.(round.(df[!, 3] .* hist_to_count))
+    #IBD_observed_FD = Int.(round.(df[1:end-1,3] .* hist_to_count))
     bg_FD = OrderedDict()
-    bg_FD["fast_n"] = df[!, 4] .* hist_to_count
-    bg_FD["acc"] = df[!, 5] .* hist_to_count
-    bg_FD["lihe"] = df[!, 6] .* hist_to_count
-    bg_FD["cf"] = df[!, 7] .* hist_to_count
+    bg_FD["fast_n"] = df[1:end-1,4] .* hist_to_count
+    bg_FD["acc"] = df[1:end-1,5] .* hist_to_count
+    bg_FD["lihe"] = df[1:end-1,6] .* hist_to_count
+    bg_FD["cf"] = df[1:end-1,7] .* hist_to_count
+
+    file = joinpath(datadir, "data/prd_ibd_counts.csv")
+    df = DataFrame(CSV.File(file, delim=","))
+    IBD_observed_FD = Int.(round.(df[1:end-1, 4] .* hist_to_count))
+    IBD_observed_ND = Int.(round.(df[1:end-1, 3] .* hist_to_count))
 
     if use_background
+        if no_osc || best_osc
+            @error "Cannot use this combination due to mismatched binning"
+        end
         for k in keys(bg_ND)
             @. IBD_observed_ND += Int(round(bg_ND[k]))
             @. IBD_observed_FD += Int(round(bg_FD[k]))
@@ -371,11 +379,12 @@ function get_assets(datadir = @__DIR__; detectors=:all, no_osc = false, use_back
         observed = vcat(IBD_observed_ND, IBD_observed_FD)
     elseif no_osc
         # use far detector no-osc prediction as observed
-        df = DataFrame(CSV.File(joinpath(datadir, "data/Fig8_far.csv"), delim=","))
-        observed = convert(Vector{Int64}, round.(df[!, 4] .* hist_to_count))
+        # TODO fix energy binning
+        df = DataFrame(CSV.File(joinpath(datadir, "data/Fig7_far.csv"), delim=","))
+        observed = convert(Vector{Int64}, round.(df[1:end-1,4] .* hist_to_count))
     elseif best_osc
-        df = DataFrame(CSV.File(joinpath(datadir, "data/Fig8_far.csv"), delim=","))
-        observed = convert(Vector{Int64}, round.(df[!, 5] .* hist_to_count))
+        df = DataFrame(CSV.File(joinpath(datadir, "data/Fig7_far.csv"), delim=","))
+        observed = convert(Vector{Int64}, round.(df[1:end-1,5] .* hist_to_count))
     elseif detectors == :ND
         observed = IBD_observed_ND
     elseif detectors == :FD
@@ -425,6 +434,7 @@ function eres(E)
 end
 
 const lsnl_min_energy = 0.7
+const lsnl_max_energy = 10.0
 
 function get_forward_model(physics, assets; detectors=:all, no_osc = false, use_background = false, best_osc = false)
 
@@ -527,7 +537,7 @@ function get_forward_model(physics, assets; detectors=:all, no_osc = false, use_
         P_th_seconds = zeros(6)
         
         for reactor=1:6
-            P_th_seconds[reactor] = sum(annual_lifetime .* load_factors[reactor] .* nominal_thermal_power[reactor])
+            P_th_seconds[reactor] = sum(annual_lifetime .* load_factors[reactor]) * nominal_thermal_power[reactor]
         end
 
         flux_norm = 1e-45 * assets[n_p_symbols[i]] .* P_th_seconds .* invL2
