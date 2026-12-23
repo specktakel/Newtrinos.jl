@@ -329,7 +329,7 @@ function get_assets(datadir = @__DIR__; detectors=:all, no_osc = false, use_back
     annual_livetime_FD = livetime_FD .* weights_FD ./ sum(weights_FD)
 
     # Read in data, bins are the same for ND and FD
-    file = joinpath(datadir, "data/Fig8_ND.csv")
+    file = joinpath(datadir, "data/RENO_3800d_PRD_Fig6_ND_IBD_and_backgrounds.csv")
     df=DataFrame(CSV.File(file, delim=","))
     Ebins = unique(vcat(df[1:end-1,1], df[1:end-1,2]))
     Ec = (Ebins[1:end-1] + Ebins[2:end]) / 2
@@ -343,21 +343,16 @@ function get_assets(datadir = @__DIR__; detectors=:all, no_osc = false, use_back
     bg_ND["lihe"] = df[1:end-1,6] .* hist_to_count
     bg_ND["cf"] = df[1:end-1,7] .* hist_to_count
 
-    #IBD_observed_ND = Int.(round.(df[1:end-1,3] .* hist_to_count))
+    IBD_observed_ND = Int.(round.(df[1:end-1,3] .* hist_to_count))
 
-    file = joinpath(datadir, "data/Fig8_FD.csv")
+    file = joinpath(datadir, "data/RENO_3800d_PRD_Fig6_FD_IBD_and_backgrounds.csv")
     df = DataFrame(CSV.File(file, delim=","))
-    #IBD_observed_FD = Int.(round.(df[1:end-1,3] .* hist_to_count))
+    IBD_observed_FD = Int.(round.(df[1:end-1,3] .* hist_to_count))
     bg_FD = OrderedDict()
     bg_FD["fast_n"] = df[1:end-1,4] .* hist_to_count
     bg_FD["acc"] = df[1:end-1,5] .* hist_to_count
     bg_FD["lihe"] = df[1:end-1,6] .* hist_to_count
     bg_FD["cf"] = df[1:end-1,7] .* hist_to_count
-
-    file = joinpath(datadir, "data/prd_ibd_counts.csv")
-    df = DataFrame(CSV.File(file, delim=","))
-    IBD_observed_FD = Int.(round.(df[1:end-1, 4] .* hist_to_count))
-    IBD_observed_ND = Int.(round.(df[1:end-1, 3] .* hist_to_count))
 
     if use_background
         if no_osc || best_osc
