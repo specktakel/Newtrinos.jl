@@ -44,7 +44,7 @@ Configure RENO. Use `detectors` to restrict the analysis to use only the near de
 Defaults to all detectors (:all). `no_osc` overwrites this option and uses the far detector's prediction
 without oscillations as data, `best_osc` uses the best-fitting model prediction with oscillations as data.
 """
-function configure(physics=default_physics(); detectors=:all, datadir = @__DIR__, no_osc = false, use_background = false, best_osc = false)
+function configure(physics=default_physics(); detectors=:all, datadir = @__DIR__, no_osc = false, use_background = true, best_osc = false)
     @info "Configuring RENO $(detectors)"
     physics = (;physics.osc, physics.xsec, physics.flux)
     if no_osc || best_osc
