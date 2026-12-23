@@ -21,6 +21,7 @@ const ALL_REFERENCE_VALUES = (
     t2k          = -353.6235922405067,
     nova         = -329.9281023429479,
     juno         = -558.8540851243955,   # JUNO 207 days (added 2026-12-07; equal to the value before the IBD-mesh helper move)
+    reno         = -5195.938067226616,
     tao          = -1383.5899145882622,  # TAO 31 days (added 2026-12-07)
     coherent_csi = -276.22310206660876,
     coherent_lAr = -1755.0426661113386,
