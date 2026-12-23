@@ -32,7 +32,7 @@ end
 function default_physics()
     osc = Newtrinos.osc.configure(Newtrinos.osc.OscillationConfig())
     xsec = Newtrinos.ibd_xsec.configure(Newtrinos.ibd_xsec.VogelBeacomO1())
-    flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true, overwrite_fission_fractions=[0.573, 0.073, 0.299, 0.055])) # PhysRevLett.122.232501
+    flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true, overwrite_fission_fractions=[0.573, 0.073, 0.299, 0.055])) # PhysRevLett.122.232501 TODO: check
     (; osc, xsec, flux)
 end
 
@@ -407,21 +407,6 @@ function get_assets(datadir = @__DIR__; detectors=:all, no_osc = false, use_back
 end
 
 """
-    nue_survival(E, L, params)
-
-Vacuum three-flavour survival probability P(ν̄e → ν̄e) = 1 - 4 Σᵢ<ⱼ |Uₑᵢ|²|Uₑⱼ|² sin²(Δm²ⱼᵢ L / 4E) for energies `E` [GeV]
-(rows) and baselines `L` [km] (columns), with the phase convention of `Newtrinos.osc` (`F_units`).
-"""
-function nue_survival(E, L, params)
-    s12², s13² = sin(params.θ₁₂)^2, sin(params.θ₁₃)^2
-    ue1, ue2, ue3 = (1 - s12²) * (1 - s13²), s12² * (1 - s13²), s13²
-    dm21, dm31 = params.Δm²₂₁, params.Δm²₃₁
-    dm32 = dm31 - dm21
-    k = Newtrinos.osc.F_units / 2
-    @. 1 - 4 * (ue1 * ue2 * sin(k * dm21 * L' / E)^2 + ue1 * ue3 * sin(k * dm31 * L' / E)^2 + ue2 * ue3 * sin(k * dm32 * L' / E)^2)
-end
-
-"""
     eres(E)
 Return relative energy resolution as function of energy, Fig. 11 of PhysRevD.98.012002 and Equation to the left of the figure.
 """
@@ -517,11 +502,10 @@ function get_forward_model(physics, assets; detectors=:all, no_osc = false, use_
         # get baselines to detector
         L = assets.reactors[!, "Baseline_$(String(det))"]
         baselines_km = L ./ 1e3
-        paths = [VectorOfVectors{Newtrinos.Path}([[Newtrinos.Path(_L, 1) ]]) for _L in baselines_km]
         function survival_probabilities(params)
             #matter_osc && return [osc.osc_prob(E_nu_GeV, path, layers, params, anti=true)[:, 1, 1, 1] for path in paths]
             standard_osc || return [osc.osc_prob(E_nu_GeV, [L], params, anti=true)[:, 1, 1, 1] for L in baselines_km]
-            [nue_survival(E_nu_GeV, L, params) for L in baselines_km]
+            [Newtrinos.osc.nue_survival(E_nu_GeV, L, params) for L in baselines_km]
         end
         L2 = 4 * pi .* L.^2;
         invL2 = inv.(L2);

@@ -460,7 +460,7 @@ function get_forward_model(physics, assets; debug = false)
     function survival_probabilities(params)
         matter_osc && return [osc.osc_prob(E_nu_GeV, path, layers, params, anti=true)[:, 1, 1, 1] for path in paths]
         standard_osc || return [osc.osc_prob(E_nu_GeV, [L], params, anti=true)[:, 1, 1, 1] for L in baselines_km]
-        [nue_survival(E_nu_GeV, L, params) for L in baselines_km]
+        [Newtrinos.osc.nue_survival(E_nu_GeV, L, params) for L in baselines_km]
     end
 
     P_th_seconds = nominal_thermal_power .* livetime_seconds

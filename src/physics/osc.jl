@@ -1619,6 +1619,26 @@ function _osc_prob(cfg, E::AbstractVector{<:Real}, paths::VectorOfVectors{Path},
 end
 
 
+# REACTOR NEUTRINOS
+#
+# For vacuum oscillations, the (anti-)electron neutrino survival probability can be computed more efficiently for forward differentiation
+
+"""
+    nue_survival(E, L, params)
+
+Vacuum three-flavour survival probability P(ν̄e → ν̄e) = 1 - 4 Σᵢ<ⱼ |Uₑᵢ|²|Uₑⱼ|² sin²(Δm²ⱼᵢ L / 4E) for energies `E` [GeV]
+(rows) and baselines `L` [km] (columns), with the phase convention of `Newtrinos.osc` (`F_units`).
+"""
+function nue_survival(E, L, params)
+    s12², s13² = sin(params.θ₁₂)^2, sin(params.θ₁₃)^2
+    ue1, ue2, ue3 = (1 - s12²) * (1 - s13²), s12² * (1 - s13²), s13²
+    dm21, dm31 = params.Δm²₂₁, params.Δm²₃₁
+    dm32 = dm31 - dm21
+    k = Newtrinos.osc.F_units / 2
+    @. 1 - 4 * (ue1 * ue2 * sin(k * dm21 * L' / E)^2 + ue1 * ue3 * sin(k * dm31 * L' / E)^2 + ue2 * ue3 * sin(k * dm32 * L' / E)^2)
+end
+
+
 # SOLAR NEUTRINOS
 #
 # Solar neutrinos are produced as νe in the solar core and leave the Sun adiabatically as mass
