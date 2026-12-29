@@ -99,11 +99,10 @@ function get_xsec(cfg::StrumiaVissani)
 
     # impose zero as lower bound
     function x_sec_itp(x)
-        out = _x_sec_itp(x)
-        if out < 0
-            return 0.
-        else return out
+        if x <= 1.806
+            return 0.0
         end
+        _x_sec_itp(x)
     end
 
     function E_pos_interp(x)
