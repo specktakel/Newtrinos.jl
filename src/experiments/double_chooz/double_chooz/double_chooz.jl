@@ -601,8 +601,8 @@ function get_plot(physics, assets)
             end
             # plot total model prediction and ratio observed/expected
             stephist!(ax, Ec, weights=m[_start:_end] ./ hist_to_count, bins=Ebins, label="Newtrinos.jl, signal")
-            #barplot!(ax, Ec, ((m.+s)[_start:_end]) ./ hist_to_count, width=bin_width, gap=0, fillto=((m .- s)[_start:_end]) ./ hist_to_count, alpha=0.5, label="standard deviation")
-            #barplot!(ax_rel, Ec, 1.0 .+ (s ./ m)[_start:_end], width=bin_width, gap=0, fillto=1.0 .- (s./m)[_start:_end], alpha=0.5, label="Standard deviation")
+            barplot!(ax, Ec, ((m.+s)[_start:_end]) ./ hist_to_count, width=bin_width, gap=0, fillto=((m .- s)[_start:_end]) ./ hist_to_count, alpha=0.5, label="standard deviation")
+            barplot!(ax_rel, Ec, 1.0 .+ (s ./ m)[_start:_end], width=bin_width, gap=0, fillto=1.0 .- (s./m)[_start:_end], alpha=0.5, label="Standard deviation")
             hlines!(ax_rel, 1, label="Expected")
             
             #plot background contribution
@@ -628,6 +628,7 @@ function get_plot(physics, assets)
             end
             
             scatter!(ax, Ec, assets.observed[_start:_end] ./ hist_to_count, color=:black, label="Observed")
+            scatter!(ax_rel, Ec, assets.observed[_start:_end] ./ m[_start:_end], color=:black, label="Observed")
             xlims!(ax, assets.Ebins[1], assets.Ebins[end])
             xlims!(ax_rel, assets.Ebins[1], assets.Ebins[end])
             if det == :ND
