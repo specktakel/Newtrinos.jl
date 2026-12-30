@@ -64,8 +64,10 @@ function get_params()
     # detector efficiencies, from `Search for light sterile neutrinos with the Double Chooz experiment`,
     # PhD thesis by Denise Hellwig, Table 3.3; assume uncorrelated errors
     # TODO: in case one pulls above 100%, move to two univariate normals and truncate
-    ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
-    FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+    #ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
+    #FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+    ND_eff = 0.9114
+    FD_eff = 0.7016
     double_chooz_efficiency = [ND_eff, FD_eff]
 
     
@@ -163,11 +165,24 @@ function get_priors()
     # efficiencies
     ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
     FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+    #ND_eff = 0.9114
+    #FD_eff = 0.7016
 
-    ND_eff_s = sqrt(10 * 0.0001^2)
-    FD_eff_s = sqrt(8 * 0.0001^2 + 2 * 0.0002^2)
+    errors = [0.0069, 0.0049]
 
-    double_chooz_efficiency = MvNormal([ND_eff, FD_eff], Diagonal([ND_eff_s, FD_eff_s].^2))
+    corr = [
+        [ 1.00 0.742 ]
+        [ 0.742 1.00 ]
+    ]
+
+    cov_mat = zeros((2, 2))
+    for i=1:2, j=1:2
+        cov_mat[i, j] = corr[i, j] * errors[i] * errors[j]
+    end
+    cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
+
+    #double_chooz_efficiency = MvNormal([ND_eff, FD_eff], cov)
+    double_chooz_efficiency = MvNormal([ND_eff, FD_eff], Diagonal(errors.^2))
 
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
