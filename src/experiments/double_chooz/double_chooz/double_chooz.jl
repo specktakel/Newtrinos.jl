@@ -99,6 +99,9 @@ function get_params()
     # makes sense due to recurring structure of the correlation matrix
     double_chooz_energy_correction = [3e-4, 1.0012, 1.0012, 0.0, 0.0]
 
+    double_chooz_eres_ND = [0.0846, 0.0158, 0.0232]
+    double_chooz_eres_FD = [0.0792, 0.0166, 0.0231]
+
 
     params = (;
         double_chooz_thermal_power_scale,
@@ -112,6 +115,8 @@ function get_params()
         double_chooz_B2_fission_fractions,
         double_chooz_efficiency,
         double_chooz_energy_correction,
+        double_chooz_eres_ND,
+        double_chooz_eres_FD,
     )
 end
 
@@ -184,6 +189,16 @@ function get_priors()
     #double_chooz_efficiency = MvNormal([ND_eff, FD_eff], cov)
     double_chooz_efficiency = MvNormal([ND_eff, FD_eff], Diagonal(errors.^2))
 
+    # Table 4.3, Measurement of the ø₁₃ neutrino mixing angle with the two detectors of the Double Chooz experiment, PhD thesis of Diana Navas Nicolás
+    eres_ND = [0.0846, 0.0158, 0.0232]
+    eres_FD = [0.0792, 0.0166, 0.0231]
+    eres_ND_err = [0.0009, 0.0010, 0.0021]
+    eres_FD_err = [0.0017, 0.0011, 0.0035]
+
+    double_chooz_eres_ND = MvNormal(eres_ND, Diagonal(eres_ND_err.^2))
+    double_chooz_eres_FD = MvNormal(eres_FD, Diagonal(eres_FD_err.^2))
+    
+
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
     mu = [3e-4, 1.0012, 1.0012, 0.0, 0.0]
@@ -206,7 +221,6 @@ function get_priors()
 
     params = (;
         double_chooz_thermal_power_scale,
-        #double_chooz_energy_scale_diff,
         double_chooz_acc_rate,
         double_chooz_lihe_rate,
         double_chooz_fast_n_rate,
@@ -217,6 +231,8 @@ function get_priors()
         double_chooz_B2_fission_fractions,
         double_chooz_efficiency,
         double_chooz_energy_correction,
+        double_chooz_eres_ND,
+        double_chooz_eres_FD,
     )
 end
 
@@ -381,15 +397,15 @@ function get_assets(; datadir = @__DIR__)
 end
 
 """
-    eres(E)
-Return relative energy resolution as function of energy, Fig. 11 of PhysRevD.98.012002 and Equation to the left of the figure.
+    eres(E, a, b, c)
+Return relative energy resolution as function of energy
 """
-function eres(E)
-    return 0.079 / sqrt(E + 0.3) * E
+function eres(E, a, b, c)
+    return @. sqrt(a^2 * E + b^2  * E^2 + c^2)
 end
 
 function energy_correction(E, A, B, C)
-    return A + E * B + E^2 * C
+    return @. A + E * B + E^2 * C
 end
 
 const lsnl_min_energy = 0.7
@@ -430,6 +446,11 @@ function get_forward_model(physics, assets)
     n_p_symbols = [
         :n_p_ND,
         :n_p_FD,
+    ]
+
+    eres_symbols = [
+        :double_chooz_eres_ND,
+        :double_chooz_eres_FD,
     ]
 
     function reactor_fluxes(params)
@@ -525,6 +546,8 @@ function get_forward_model(physics, assets)
                 eltype(params.reactor_spectrum_pulls),
                 eltype(params.reactor_energy_per_fission),
                 eltype(params.double_chooz_energy_correction),
+                eltype(params.double_chooz_eres_ND),
+                eltype(params.double_chooz_eres_FD),
                 eltype(params.θ₁₃),
                 eltype(params.θ₁₂),
                 eltype(params.θ₂₃),
@@ -539,18 +562,14 @@ function get_forward_model(physics, assets)
                 @views @. interm_spec += (params.double_chooz_thermal_power_scale[r] * flux_norm[r] * flux_r + spec_prefac_snf[r] * snf_r) * P[r]
             end
             interm_spec .*= xsec.xsec.(E_nu_mesh) .* delta_E_nu_mesh
-            #interm_spec .*= integral_weights
-            #spec = vec(sum(reshape(interm_spec, NQ, NFc), dims = 1))
-
             #multiply with energy response
             spec = energy_response * interm_spec
-            E_vis_edges = energy_correction.(fine_binning_Edep, params.double_chooz_energy_correction[e_corr_idxs[i]]...)
+            E_vis_edges = energy_correction(fine_binning_Edep, params.double_chooz_energy_correction[e_corr_idxs[i]]...)
             # visible spectrum at E_fine
             evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec, fine_binning_Edep)
-            #sigma_E = eres.(fine_binning_Edep_c) .* params.double_chooz_eres_scale
-            #erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
-            #ana_counts = Newtrinos.Helpers.rebin(evis_spectrum, final_rebin_idx, length(assets.Ebins) - 1) .* params.double_chooz_efficiency[i]
-            ana_counts = Newtrinos.Helpers.project_to_bins(fine_binning_Edep, evis_spectrum, E_ana) .* params.double_chooz_efficiency[i]
+            sigma_E = eres(fine_binning_Edep_c, params[eres_symbols[i]]...)
+            erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
+            ana_counts = Newtrinos.Helpers.project_to_bins(fine_binning_Edep, erec_spectrum, E_ana) .* params.double_chooz_efficiency[i]
             return ana_counts
         end
         function background_counts(params)
