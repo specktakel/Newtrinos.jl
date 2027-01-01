@@ -14,6 +14,7 @@ using DelimitedFiles
 using OrderedCollections
 using StructArrays
 using ArraysOfArrays
+using FileIO
 import YAML
 using Dates
 import ..Newtrinos
@@ -33,7 +34,7 @@ end
 function default_physics()
     osc = Newtrinos.osc.configure(Newtrinos.osc.OscillationConfig())
     xsec = Newtrinos.ibd_xsec.configure(Newtrinos.ibd_xsec.StrumiaVissani())
-    flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true))
+    flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true, overwrite_fission_fractions=[0.52, 0.087, 0.333, 0.06]))
     (; osc, xsec, flux)
 end
 
@@ -64,10 +65,11 @@ function get_params()
     # detector efficiencies, from `Search for light sterile neutrinos with the Double Chooz experiment`,
     # PhD thesis by Denise Hellwig, Table 3.3; assume uncorrelated errors
     # TODO: in case one pulls above 100%, move to two univariate normals and truncate
-    #ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
-    #FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
-    ND_eff = 0.9114
-    FD_eff = 0.7016
+    ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
+    FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+    # multiply by MCNOrm
+    ND_eff *= 0.9114
+    FD_eff *= 0.7016
     double_chooz_efficiency = [ND_eff, FD_eff]
 
     
@@ -98,9 +100,11 @@ function get_params()
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
     double_chooz_energy_correction = [3e-4, 1.0012, 1.0012, 0.0, 0.0]
-
+    #double_chooz_energy_correction = [0.009, 0.9959, 0., 0.009, 0.9959, 0.]
     double_chooz_eres_ND = [0.0846, 0.0158, 0.0232]
     double_chooz_eres_FD = [0.0792, 0.0166, 0.0231]
+
+    double_chooz_e_scale = ones(2)
 
 
     params = (;
@@ -117,6 +121,7 @@ function get_params()
         double_chooz_energy_correction,
         double_chooz_eres_ND,
         double_chooz_eres_FD,
+        #double_chooz_e_scale,
     )
 end
 
@@ -172,6 +177,8 @@ function get_priors()
     FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
     #ND_eff = 0.9114
     #FD_eff = 0.7016
+    ND_eff *= 0.9114
+    FD_eff *= 0.7016
 
     errors = [0.0069, 0.0049]
 
@@ -210,14 +217,29 @@ function get_priors()
         [  0.00 -0.79  0.00  1.00  0.00 ]
         [  0.00  0.0  -0.83  0.00  1.00 ]
     ]
+    #=
+    # order: a, b, c per detector: FD ND
+    mu = [0.009, 0.9959, 0., 0.009, 0.9959, 0.]
+    errors = [0.016, 0.0085, 0.00069, 0.016, 0.0093, 0.00048]
 
+    corr = [
+        [ 1.0  -0.76  0.0 1.0   -0.83  0.0 ]
+        [-0.76  1.0  -0.05 -0.76   0.63  0.0 ]
+        [  0.0  -0.05  1.0 0.0    0.0   0.0 ]
+        [   1.0  -0.76  0.0  1.0  -0.83  0.0 ]
+        [ -0.83  0.63  0.0 -0.83   1.0 -0.08 ]
+        [ 0.0   0.0   0.0 0.0   -0.08  1.0  ]
+    ]
+    =#
     cov_mat = zeros((5, 5))
     for i=1:5,j=1:5
         cov_mat[i, j] = corr[i, j] * errors[i] * errors[j]
     end
-    println(cov_mat)
-    cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
-    double_chooz_energy_correction = MvNormal(mu, cov)
+    #cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
+    #FileIO.save("e_corr_cov.jld2", Dict("cov"=>cov))
+    double_chooz_energy_correction = MvNormal(mu, Diagonal(errors.^2))
+
+    #double_chooz_e_scale = MvNormal(ones(2), Diagonal(ones(2) .* 0.05^2))
 
     params = (;
         double_chooz_thermal_power_scale,
@@ -233,6 +255,7 @@ function get_priors()
         double_chooz_energy_correction,
         double_chooz_eres_ND,
         double_chooz_eres_FD,
+        #double_chooz_e_scale,
     )
 end
 
@@ -475,7 +498,8 @@ function get_forward_model(physics, assets)
     nominal_thermal_power = assets.reactors[!, :Power_GW_th]
 
     # E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD)
-    e_corr_idxs = [[1, 2, 4], [1, 3, 5]]
+    # e_corr_idxs = [[4, 5, 6], [1, 2, 3]]
+    e_corr_idxs = [[1, 2, 4], [1, 3, 5]]    
 
     function get_counts(det)
         if det == :ND
@@ -546,6 +570,7 @@ function get_forward_model(physics, assets)
                 eltype(params.reactor_spectrum_pulls),
                 eltype(params.reactor_energy_per_fission),
                 eltype(params.double_chooz_energy_correction),
+                # eltype(params.double_chooz_e_scale),
                 eltype(params.double_chooz_eres_ND),
                 eltype(params.double_chooz_eres_FD),
                 eltype(params.θ₁₃),
@@ -565,6 +590,7 @@ function get_forward_model(physics, assets)
             #multiply with energy response
             spec = energy_response * interm_spec
             E_vis_edges = energy_correction(fine_binning_Edep, params.double_chooz_energy_correction[e_corr_idxs[i]]...)
+            #E_vis_edges = fine_binning_Edep * params.double_chooz_e_scale[i]
             # visible spectrum at E_fine
             evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec, fine_binning_Edep)
             sigma_E = eres(fine_binning_Edep_c, params[eres_symbols[i]]...)
@@ -611,10 +637,10 @@ function get_plot(physics, assets)
 
         det = []
 
-        push!(axes, Axis(f[1, 1],  ylabel="Counts / 0.2MeV", yscale=log10))
+        push!(axes, Axis(f[1, 1],  ylabel="Counts / 0.2MeV",))
         push!(axes_rel, Axis(f[2, 1], ylabel="Observed/predicted", xlabel="Prompt energy [MeV]"))
 
-        push!(axes, Axis(f[1, 2], ylabel="Counts / 0.2MeV", yscale=log10))
+        push!(axes, Axis(f[1, 2], ylabel="Counts / 0.2MeV", ))
         push!(axes_rel, Axis(f[2, 2], ylabel="Observed/predicted", xlabel="Prompt energy [MeV]"))
         push!(det, :ND)
         push!(det, :FD)
