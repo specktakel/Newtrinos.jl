@@ -67,11 +67,12 @@ function get_params()
     # detector efficiencies, from `Search for light sterile neutrinos with the Double Chooz experiment`,
     # PhD thesis by Denise Hellwig, Table 3.3; assume uncorrelated errors
     # TODO: efficiencies are way off; possible persisting issue with reactor thermal power/load factor?
-    #ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
-    #FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+    ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
+    FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
 
-    ND_eff = 0.7016
-    FD_eff = 0.9114
+   
+    ND_eff *= 0.9114  
+    FD_eff *= 0.7016
     double_chooz_efficiency = [ND_eff, FD_eff]
 
     
@@ -102,8 +103,6 @@ function get_params()
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
     double_chooz_energy_correction = [3e-4, 1.0012, 1.0012, 0.0, 0.0]
-    double_chooz_eres_ND = [0.0846, 0.0158, 0.0232]
-    double_chooz_eres_FD = [0.0792, 0.0166, 0.0231]
 
     params = (;
         double_chooz_thermal_power_scale,
@@ -117,8 +116,6 @@ function get_params()
         double_chooz_B2_fission_fractions,
         double_chooz_efficiency,
         double_chooz_energy_correction,
-        double_chooz_eres_ND,
-        double_chooz_eres_FD,
     )
 end
 
@@ -164,13 +161,16 @@ function get_priors()
     double_chooz_lihe_rate = MvNormal([12.05, 3.16], Diagonal([0.88, 0.17].^2))
 
     # efficiencies
-    #ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
-    #FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+    ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
+    FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
 
+    ND_eff *= 0.9114  
+    FD_eff *= 0.7016
     # have to swap both number and error for ND/FD, looks to be erronously mistaken in Soldin's dissertation
-    ND_eff = 0.7016
-    FD_eff = 0.9114
-    errors = [0.0049, 0.0069]
+    #ND_eff = 0.7016
+    #FD_eff = 0.9114
+    #errors = [0.0049, 0.0069]
+    errors = [sqrt(0.0069^2 + 10 * 0.0001^2), sqrt(8 * 0.0001^2 + 2 * 0.0002^2 + 0.0049^2)]
 
     corr = [
         [ 1.00 0.742 ]
@@ -183,17 +183,7 @@ function get_priors()
     end
     cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
 
-    double_chooz_efficiency = MvNormal([ND_eff, FD_eff], cov)
-
-    # Table 4.3, Measurement of the ø₁₃ neutrino mixing angle with the two detectors of the Double Chooz experiment, PhD thesis of Diana Navas Nicolás
-    eres_ND = [0.0846, 0.0158, 0.0232]
-    eres_FD = [0.0792, 0.0166, 0.0231]
-    eres_ND_err = [0.0009, 0.0010, 0.0021]
-    eres_FD_err = [0.0017, 0.0011, 0.0035]
-
-    double_chooz_eres_ND = MvNormal(eres_ND, Diagonal(eres_ND_err.^2))
-    double_chooz_eres_FD = MvNormal(eres_FD, Diagonal(eres_FD_err.^2))
-    
+    double_chooz_efficiency = MvNormal([ND_eff, FD_eff], cov)    
 
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
@@ -226,8 +216,6 @@ function get_priors()
         double_chooz_B2_fission_fractions,
         double_chooz_efficiency,
         double_chooz_energy_correction,
-        double_chooz_eres_ND,
-        double_chooz_eres_FD,
     )
 end
 
@@ -254,6 +242,8 @@ function get_assets(; datadir = @__DIR__)
     ND_j = datetime2julian.(DateTime.(ND[!, 1], dateformat"y-m-d H:M"))
     FD_j = datetime2julian.(DateTime.(FD[!, 1], dateformat"y-m-d H:M"))
 
+
+    # TODO replace merging and take the load factor measurements of each detector (even though it is not detector related...)
     timestamps = sort(unique(vcat(ND_j, FD_j)))
     av_load_B1 = zeros(length(timestamps));
     av_load_B2 = zeros(length(timestamps));
@@ -274,7 +264,7 @@ function get_assets(; datadir = @__DIR__)
             end
         end
     end
-    _dt = diff(timestamps)
+    _dt = min.(diff(timestamps), 1.0)
 
     dt = vcat([_dt[1]], _dt, _dt[end])
     av_dt = (dt[1:end-1] .+ dt[2:end]) ./ 2;
@@ -486,8 +476,7 @@ function get_forward_model(physics, assets)
         for reactor=1:2
             # get average load factor when running (omit shutdowns of reactor) and multiply by time for detector where at least one reactor is online
             # restrict `times` to either reactor being online
-            idxs = indexin(times, timestamps[assets.B1_or_B2])
-            idxs = idxs[.!(isnothing.(idxs))]
+            idxs = (times[1] .<= timestamps .<= times[end]) .& assets.B1_or_B2
             load = load_factors[reactor][idxs]
             time_delta = dt[idxs]
             # weigh the load factor by the time span the reactor has the measured load factor
@@ -511,8 +500,6 @@ function get_forward_model(physics, assets)
                 eltype(params.reactor_spectrum_pulls),
                 eltype(params.reactor_energy_per_fission),
                 eltype(params.double_chooz_energy_correction),
-                eltype(params.double_chooz_eres_ND),
-                eltype(params.double_chooz_eres_FD),
                 eltype(params.θ₁₃),
                 eltype(params.θ₁₂),
                 eltype(params.θ₂₃),
