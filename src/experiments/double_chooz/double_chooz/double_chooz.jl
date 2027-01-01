@@ -33,6 +33,8 @@ end
 
 function default_physics()
     osc = Newtrinos.osc.configure(Newtrinos.osc.OscillationConfig())
+    #use Strumia-Vissani x-sec: the energy response of Double Chooz is given as map from Enu to visible, reconstructed Eprompt
+    #the inbetween-step of true prompt energy is not accessible, which is needed for further modelling of the Vogel-Beacom x-sec
     xsec = Newtrinos.ibd_xsec.configure(Newtrinos.ibd_xsec.StrumiaVissani())
     flux = Newtrinos.dayabay_flux.configure(Newtrinos.dayabay_flux.ReactorFluxConfig(average=true, overwrite_fission_fractions=[0.52, 0.087, 0.333, 0.06]))
     (; osc, xsec, flux)
@@ -64,12 +66,12 @@ function get_params()
 
     # detector efficiencies, from `Search for light sterile neutrinos with the Double Chooz experiment`,
     # PhD thesis by Denise Hellwig, Table 3.3; assume uncorrelated errors
-    # TODO: in case one pulls above 100%, move to two univariate normals and truncate
-    ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
-    FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
-    # multiply by MCNOrm
-    ND_eff *= 0.9114
-    FD_eff *= 0.7016
+    # TODO: efficiencies are way off; possible persisting issue with reactor thermal power/load factor?
+    #ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
+    #FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
+
+    ND_eff = 0.7016
+    FD_eff = 0.9114
     double_chooz_efficiency = [ND_eff, FD_eff]
 
     
@@ -100,12 +102,8 @@ function get_params()
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
     double_chooz_energy_correction = [3e-4, 1.0012, 1.0012, 0.0, 0.0]
-    #double_chooz_energy_correction = [0.009, 0.9959, 0., 0.009, 0.9959, 0.]
     double_chooz_eres_ND = [0.0846, 0.0158, 0.0232]
     double_chooz_eres_FD = [0.0792, 0.0166, 0.0231]
-
-    double_chooz_e_scale = ones(2)
-
 
     params = (;
         double_chooz_thermal_power_scale,
@@ -121,7 +119,6 @@ function get_params()
         double_chooz_energy_correction,
         double_chooz_eres_ND,
         double_chooz_eres_FD,
-        #double_chooz_e_scale,
     )
 end
 
@@ -159,28 +156,21 @@ function get_priors()
 
     double_chooz_B1_neq_scale = MvNormal(mu, Diagonal(sigma.^2))
     double_chooz_B2_neq_scale = MvNormal(mu, Diagonal(sigma.^2))
-    
-    #PhysRevD.98.012002: energy scale uncertainty is 1%
-    double_chooz_energy_scale = Normal(1.0, 0.01)
-    # divide the uncorrelated uncertainty by sqrt(2) s.t. combining by adding in quadrature gives the proper error
-    unc = 0.0015 / sqrt(2)
-    double_chooz_energy_scale_diff = MvNormal(ones(2), Diagonal(ones(2) .* unc^2))
 
     double_chooz_thermal_power_scale = MvNormal(ones(2), Diagonal(ones(2) .* 0.005^2))
-    # bg rates [per day]
+    # bg rates [per day]; checked in fit: MLEs match roughly the MLEs of Table 7.3 of Soldin's dissertation
     double_chooz_acc_rate = MvNormal([3.066, 4.36], Diagonal([0.006, 0.01].^2))
     double_chooz_fast_n_rate = MvNormal([44.19, 5.16], Diagonal([0.27, 0.27].^2))
     double_chooz_lihe_rate = MvNormal([12.05, 3.16], Diagonal([0.88, 0.17].^2))
 
     # efficiencies
-    ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
-    FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
-    #ND_eff = 0.9114
-    #FD_eff = 0.7016
-    ND_eff *= 0.9114
-    FD_eff *= 0.7016
+    #ND_eff = 0.7448 * 1.0 * 0.9686 * 0.9993 * 0.9999 * 0.9999 * 0.9988 * 0.9993 * 0.9997 * 0.9996
+    #FD_eff = 0.9457 * 1.0 * 0.9620 * 0.9995 * 1.00   * 0.9994 * 0.9947 * 0.9985 * 0.9990 * 0.9992
 
-    errors = [0.0069, 0.0049]
+    # have to swap both number and error for ND/FD, looks to be erronously mistaken in Soldin's dissertation
+    ND_eff = 0.7016
+    FD_eff = 0.9114
+    errors = [0.0049, 0.0069]
 
     corr = [
         [ 1.00 0.742 ]
@@ -193,8 +183,7 @@ function get_priors()
     end
     cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
 
-    #double_chooz_efficiency = MvNormal([ND_eff, FD_eff], cov)
-    double_chooz_efficiency = MvNormal([ND_eff, FD_eff], Diagonal(errors.^2))
+    double_chooz_efficiency = MvNormal([ND_eff, FD_eff], cov)
 
     # Table 4.3, Measurement of the ø₁₃ neutrino mixing angle with the two detectors of the Double Chooz experiment, PhD thesis of Diana Navas Nicolás
     eres_ND = [0.0846, 0.0158, 0.0232]
@@ -208,6 +197,7 @@ function get_priors()
 
     # order: E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD); assume that the rows of Eq.5.26 are correctly labeled
     # makes sense due to recurring structure of the correlation matrix
+    # Soldin's diss, mu, err: Table 5.1; correlation matrix: Eq 5.26 
     mu = [3e-4, 1.0012, 1.0012, 0.0, 0.0]
     errors = [77e-4, 0.0052, 0.0047, 0.0018, 0.0018]
     corr = [
@@ -217,27 +207,12 @@ function get_priors()
         [  0.00 -0.79  0.00  1.00  0.00 ]
         [  0.00  0.0  -0.83  0.00  1.00 ]
     ]
-    #=
-    # order: a, b, c per detector: FD ND
-    mu = [0.009, 0.9959, 0., 0.009, 0.9959, 0.]
-    errors = [0.016, 0.0085, 0.00069, 0.016, 0.0093, 0.00048]
-
-    corr = [
-        [ 1.0  -0.76  0.0 1.0   -0.83  0.0 ]
-        [-0.76  1.0  -0.05 -0.76   0.63  0.0 ]
-        [  0.0  -0.05  1.0 0.0    0.0   0.0 ]
-        [   1.0  -0.76  0.0  1.0  -0.83  0.0 ]
-        [ -0.83  0.63  0.0 -0.83   1.0 -0.08 ]
-        [ 0.0   0.0   0.0 0.0   -0.08  1.0  ]
-    ]
-    =#
     cov_mat = zeros((5, 5))
     for i=1:5,j=1:5
         cov_mat[i, j] = corr[i, j] * errors[i] * errors[j]
     end
-    #cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
-    #FileIO.save("e_corr_cov.jld2", Dict("cov"=>cov))
-    double_chooz_energy_correction = MvNormal(mu, Diagonal(errors.^2))
+    cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
+    double_chooz_energy_correction = MvNormal(mu, cov)
 
     #double_chooz_e_scale = MvNormal(ones(2), Diagonal(ones(2) .* 0.05^2))
 
@@ -332,9 +307,9 @@ function get_assets(; datadir = @__DIR__)
     c = CSV.read(joinpath(datadir, "data/DoubleChooz_Soldin_Fig5.1_response_matrix_full.csv"), DataFrame).counts
     R = reshape(c, 500, 500);
     # remove artifacts from figure (dashed line marking energy threshold blocks a bunch of pixels)
-    R[:, 1:77] .= 0.0
+    R[:, 1:76] .= 0.0
     colsum = sum(R, dims=1)
-    # normalise for redistribution of counts
+    # normalise for redistribution of counts; all effectives (non-linearity, energy scale, energy resolution) are included
     energy_response = R ./ ifelse.(colsum .== 0, 1.0, colsum);
     fine_binning_Edep = CSV.read(joinpath(datadir, "data/DoubleChooz_Soldin_Fig5.1_bin_edges.csv"), DataFrame).bin_edge_MeV
 
@@ -416,14 +391,6 @@ function get_assets(; datadir = @__DIR__)
         n_p_FD,
         observed,
     )
-end
-
-"""
-    eres(E, a, b, c)
-Return relative energy resolution as function of energy
-"""
-function eres(E, a, b, c)
-    return @. sqrt(a^2 * E + b^2  * E^2 + c^2)
 end
 
 function energy_correction(E, A, B, C)
@@ -554,7 +521,7 @@ function get_forward_model(physics, assets)
         end
 
         flux_norm = 1e-45 * assets[n_p_symbols[i]] .* P_th_seconds .* invL2
-        # SNF takes all livetime, regardless of reactors online or offline
+        # SNF takes livetime of at least one detector online, too
         spec_prefac_snf = 1e-45 * assets[n_p_symbols[i]] * (livetime_seconds) .* invL2 .* nominal_thermal_power
 
         function neutrino_counts(params, fluxes, P)
@@ -569,7 +536,6 @@ function get_forward_model(physics, assets)
                 eltype(params.reactor_spectrum_pulls),
                 eltype(params.reactor_energy_per_fission),
                 eltype(params.double_chooz_energy_correction),
-                # eltype(params.double_chooz_e_scale),
                 eltype(params.double_chooz_eres_ND),
                 eltype(params.double_chooz_eres_FD),
                 eltype(params.θ₁₃),
@@ -589,11 +555,9 @@ function get_forward_model(physics, assets)
             #multiply with energy response
             spec = energy_response * interm_spec
             E_vis_edges = energy_correction(fine_binning_Edep, params.double_chooz_energy_correction[e_corr_idxs[i]]...)
-            #E_vis_edges = fine_binning_Edep * params.double_chooz_e_scale[i]
-            # visible spectrum at E_fine
+            # visible spectrum at fine_binning_Edep
             evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec, fine_binning_Edep)
-            #sigma_E = eres(fine_binning_Edep_c, params[eres_symbols[i]]...)
-            #erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
+            # rebin (again) to analysis binning; cannot use idx method due to the ana binning not being a subset of the fine binning
             ana_counts = Newtrinos.Helpers.project_to_bins(fine_binning_Edep, evis_spectrum, E_ana) .* params.double_chooz_efficiency[i]
             return ana_counts
         end
