@@ -325,7 +325,6 @@ function get_assets(; datadir = @__DIR__)
         Power_GW_th = [4.270, 4.270],
         Baseline_ND = [469.0, 355.0],
         Baseline_FD = [1115.0, 998.0],
-        # Load factors from PRIS, already account for offline time
         load_factor = [av_load_B1, av_load_B2],
     )
 
@@ -383,7 +382,7 @@ function get_assets(; datadir = @__DIR__)
     for (_acc, col) in zip([acc_ND, acc_FD], [ND_id, FD_id])
         _acc[1:28] = acc[1:28, col] .* width[1:28]
         _acc[29:end] .= [sum(acc[i:i+1, col] .* width[i:i+1]) for i=29:2:35]
-        #_acc ./= sum(_acc)
+        _acc ./= sum(acc[!, col] .* width)
     end
 
     bg_ND = Dict("lihe"=>lihe_shape, "fast_n"=>fast_n_shape, "acc"=>acc_ND)
@@ -547,7 +546,7 @@ function get_forward_model(physics, assets)
             # restrict `times` to either reactor being online
             idxs = indexin(times, timestamps[assets.B1_or_B2])
             idxs = idxs[.!(isnothing.(idxs))]
-            load = load_factors[reactor][idxs] .> 0.0
+            load = load_factors[reactor][idxs]
             time_delta = dt[idxs]
             # weigh the load factor by the time span the reactor has the measured load factor
             av_load = sum(time_delta .* load) / sum(time_delta)
@@ -556,7 +555,7 @@ function get_forward_model(physics, assets)
 
         flux_norm = 1e-45 * assets[n_p_symbols[i]] .* P_th_seconds .* invL2
         # SNF takes all livetime, regardless of reactors online or offline
-        spec_prefac_snf = 1e-45 * assets[n_p_symbols[i]] * (livetime_seconds + livetime_off_seconds) .* invL2 .* nominal_thermal_power
+        spec_prefac_snf = 1e-45 * assets[n_p_symbols[i]] * (livetime_seconds) .* invL2 .* nominal_thermal_power
 
         function neutrino_counts(params, fluxes, P)
             T = promote_type(
@@ -593,16 +592,16 @@ function get_forward_model(physics, assets)
             #E_vis_edges = fine_binning_Edep * params.double_chooz_e_scale[i]
             # visible spectrum at E_fine
             evis_spectrum = Newtrinos.Helpers.project_to_bins(E_vis_edges, spec, fine_binning_Edep)
-            sigma_E = eres(fine_binning_Edep_c, params[eres_symbols[i]]...)
-            erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
-            ana_counts = Newtrinos.Helpers.project_to_bins(fine_binning_Edep, erec_spectrum, E_ana) .* params.double_chooz_efficiency[i]
+            #sigma_E = eres(fine_binning_Edep_c, params[eres_symbols[i]]...)
+            #erec_spectrum = Newtrinos.Helpers.smear_bin_centres(evis_spectrum, sigma_E, fine_binning_Edep)
+            ana_counts = Newtrinos.Helpers.project_to_bins(fine_binning_Edep, evis_spectrum, E_ana) .* params.double_chooz_efficiency[i]
             return ana_counts
         end
         function background_counts(params)
             _acc = bg_dict["acc"]
             _fast_n = bg_dict["fast_n"]
             _lihe = bg_dict["lihe"]
-            return @. (_acc * params.double_chooz_acc_rate[i] + _fast_n * params.double_chooz_fast_n_rate[i] + _lihe * params.double_chooz_lihe_rate[i]) * (livetime_off + livetime)
+            return @. (_acc * params.double_chooz_acc_rate[i] + _fast_n * params.double_chooz_fast_n_rate[i] + _lihe * params.double_chooz_lihe_rate[i]) * livetime
         end
         
         neutrino_counts(params) = neutrino_counts(params, reactor_fluxes(params), survival_probabilities(params))
@@ -687,7 +686,7 @@ function get_plot(physics, assets)
             fillto = zeros(length(Ec)) .+ 1e-10
             for bg in ["fast_n", "acc", "lihe"]
                 par_key = Symbol("double_chooz_$(bg)_rate")
-                counts = params[par_key][i] .* bg_dict[bg] .* (livetime + livetime_off) ./ hist_to_count
+                counts = params[par_key][i] .* bg_dict[bg] .* livetime ./ hist_to_count
                 barplot!(ax, Ec, counts .+ fillto, width=bin_width, gap=0, fillto=fillto, label=bg)
                 @. fillto += counts
             end
