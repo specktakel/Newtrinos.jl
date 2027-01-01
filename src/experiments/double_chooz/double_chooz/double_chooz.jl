@@ -214,8 +214,6 @@ function get_priors()
     cov = UpperTriangular(cov_mat) + transpose(UpperTriangular(cov_mat)) - Diagonal(cov_mat)
     double_chooz_energy_correction = MvNormal(mu, cov)
 
-    #double_chooz_e_scale = MvNormal(ones(2), Diagonal(ones(2) .* 0.05^2))
-
     params = (;
         double_chooz_thermal_power_scale,
         double_chooz_acc_rate,
@@ -230,7 +228,6 @@ function get_priors()
         double_chooz_energy_correction,
         double_chooz_eres_ND,
         double_chooz_eres_FD,
-        #double_chooz_e_scale,
     )
 end
 
@@ -241,7 +238,6 @@ function get_assets(; datadir = @__DIR__)
 
     # FD-I: 2011 to ~2015
     # ND/FD-II: ~2015-2018
-    
 
     # livetime in days, corrected for deadtime of DAQ, can be used in exposure calculation
     # NB: need to account for single reactor shutdown elsewhere
@@ -249,8 +245,6 @@ function get_assets(; datadir = @__DIR__)
     livetime_FD_II_off = 22.252
     livetime_ND = 587.19
     livetime_ND_off = 17.23
-    livetime_FD_I = 455.25
-    livetime_FD_I_off = 7.16
 
     # time resolved thermal power scale
     # multiply with thermal power and livetime `on`
@@ -293,8 +287,6 @@ function get_assets(; datadir = @__DIR__)
     n_p_ND = 6.767e29 + 1.580e30 # ±0.020e29, FERMILAB-PUB-22-086-AD
     n_p_FD = 6.739e29 + 1.573e30 # ±0.021e29
 
-    #fine_binning_Edep = collect(LinRange(0, 12, 241))
- 
     reactors = DataFrame(
         Reactor = ["B1", "B2"],
         Power_GW_th = [4.270, 4.270],
@@ -408,22 +400,12 @@ function get_forward_model(physics, assets)
     
     fine_binning_Edep_c = (fine_binning_Edep[1:end-1] + fine_binning_Edep[2:end]) ./ 2
     energy_response = assets.energy_response
-    #=
-    mesh = Newtrinos.Helpers.ibd_integral_mesh(physics.xsec, fine_binning_Edep)
-    E_nu_mesh = mesh.E_nu_mesh
-    integral_weights = mesh.integral_weights
-    NQ = mesh.NQ
-    NFc = mesh.NFc
-    E_nu_GeV = E_nu_mesh ./ 1e3
-    =#
     E_nu_mesh = fine_binning_Edep_c
     delta_E_nu_mesh = diff(fine_binning_Edep)
     NF = length(E_nu_mesh)
     mesh_flux = physics.flux.flux_on_mesh(E_nu_mesh)
     E_nu_GeV = E_nu_mesh ./ 1e3
     
-    #final_rebin_idx = Newtrinos.Helpers.rebin_index(fine_binning_Edep, E_ana)
-    # check which are actually independent and which are correlated between reactors
     ffs_symbols = [
         :double_chooz_B1_fission_fractions,
         :double_chooz_B2_fission_fractions,
@@ -435,11 +417,6 @@ function get_forward_model(physics, assets)
     n_p_symbols = [
         :n_p_ND,
         :n_p_FD,
-    ]
-
-    eres_symbols = [
-        :double_chooz_eres_ND,
-        :double_chooz_eres_FD,
     ]
 
     function reactor_fluxes(params)
@@ -464,7 +441,6 @@ function get_forward_model(physics, assets)
     nominal_thermal_power = assets.reactors[!, :Power_GW_th]
 
     # E_A (correlated among all data sets), B(ND), B(FD), C(ND), C(FD)
-    # e_corr_idxs = [[4, 5, 6], [1, 2, 3]]
     e_corr_idxs = [[1, 2, 4], [1, 3, 5]]    
 
     function get_counts(det)
@@ -489,7 +465,6 @@ function get_forward_model(physics, assets)
         end
 
         livetime_seconds = livetime * 24 * 60 * 60
-        livetime_off_seconds = livetime_off * 24 * 60 * 60
         # get baselines to detector
         L = assets.reactors[!, "Baseline_$(String(det))"]
         baselines_km = L ./ 1e3
@@ -521,7 +496,7 @@ function get_forward_model(physics, assets)
         end
 
         flux_norm = 1e-45 * assets[n_p_symbols[i]] .* P_th_seconds .* invL2
-        # SNF takes livetime of at least one detector online, too
+        # SNF takes livetime of at least one detector online
         spec_prefac_snf = 1e-45 * assets[n_p_symbols[i]] * (livetime_seconds) .* invL2 .* nominal_thermal_power
 
         function neutrino_counts(params, fluxes, P)
@@ -600,10 +575,10 @@ function get_plot(physics, assets)
 
         det = []
 
-        push!(axes, Axis(f[1, 1],  ylabel="Counts / 0.2MeV",))
+        push!(axes, Axis(f[1, 1],  ylabel="Counts / 0.25MeV", yscale=log10))
         push!(axes_rel, Axis(f[2, 1], ylabel="Observed/predicted", xlabel="Prompt energy [MeV]"))
 
-        push!(axes, Axis(f[1, 2], ylabel="Counts / 0.2MeV", ))
+        push!(axes, Axis(f[1, 2], ylabel="Counts / 0.25MeV", yscale=log10))
         push!(axes_rel, Axis(f[2, 2], ylabel="Observed/predicted", xlabel="Prompt energy [MeV]"))
         push!(det, :ND)
         push!(det, :FD)
